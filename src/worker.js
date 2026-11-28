@@ -386,12 +386,12 @@ async function tdCongApi(db, req, url, p) { // phần mềm: đưa trang lên, l
     return tdJ({ ok: true, base: url.origin + '/tuyen-dung/' + slug, het_han: 0 });
   }
   if (req.method === 'GET' && p === '/api/cong/ho-so') {
-    const c = await tdAuth(db, url.searchParams.get('tok'), url.searchParams.get('key')); if (!c) return tdJ({ ok: false, msg: 'Chưa có cổng hoặc sai khóa' }, c === null ? 404 : 403);
+    const key = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim(), c = await tdAuth(db, url.searchParams.get('tok'), key); if (!c) return tdJ({ ok: false, msg: 'Chưa có cổng hoặc sai khóa' }, c === null ? 404 : 403);
     const rs = await db.prepare('SELECT ma, job, du_lieu, cv_ten, cv_loai, cv_size, tao FROM td_ho_so WHERE tok = ? ORDER BY tao LIMIT 30').bind(c.tok).all();
     return tdJ({ ok: true, ds: (rs.results || []).map(r => ({ ma: r.ma, job: r.job, d: JSON.parse(r.du_lieu || '{}'), cv: { name: r.cv_ten, type: r.cv_loai, size: r.cv_size }, tao: r.tao })), het_han: 0 });
   }
   if (req.method === 'GET' && p === '/api/cong/cv') {
-    const c = await tdAuth(db, url.searchParams.get('tok'), url.searchParams.get('key')); if (!c) return tdJ({ ok: false }, 403);
+    const key = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim(), c = await tdAuth(db, url.searchParams.get('tok'), key); if (!c) return tdJ({ ok: false }, 403);
     const h = await db.prepare('SELECT cv_loai FROM td_ho_so WHERE ma = ? AND tok = ?').bind(url.searchParams.get('ma'), c.tok).first(); if (!h) return tdJ({ ok: false, msg: 'Không còn CV' }, 404);
     const ps = await db.prepare('SELECT data FROM td_cv_part WHERE ma = ? ORDER BY i').bind(url.searchParams.get('ma')).all();
     const bufs = (ps.results || []).map(r => new Uint8Array(r.data)), out = new Uint8Array(bufs.reduce((s, x) => s + x.length, 0)); let o = 0; bufs.forEach(x => { out.set(x, o); o += x.length; });

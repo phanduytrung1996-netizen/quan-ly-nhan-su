@@ -14526,12 +14526,12 @@ if (typeof module !== 'undefined') module.exports = XW;
   function tdThuPull(u, quiet) {
     var th = tdThu(u); if (!th) { if (!quiet) toast('Cổng thử chưa bật', 'info', 'Bấm Mở link hoặc Đưa vị trí lên cổng trước.'); return Promise.resolve(0); }
     if (TD_PULLING[u.id]) return TD_PULLING[u.id];
-    var q = '?tok=' + th.tok + '&key=' + th.key;
-    var pr = fetch(TDB() + '/api/cong/ho-so' + q, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    var q = '?tok=' + encodeURIComponent(th.tok), auth = { Authorization: 'Bearer ' + th.key };
+    var pr = fetch(TDB() + '/api/cong/ho-so' + q, { cache: 'no-store', headers: auth }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) throw new Error(j.msg || 'Không lấy được hồ sơ');
       var got = [], s = Promise.resolve();
       (j.ds || []).forEach(function (h) { s = s.then(function () {
-        return fetch(TDB() + '/api/cong/cv' + q + '&ma=' + encodeURIComponent(h.ma)).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).catch(function () { return null; })
+        return fetch(TDB() + '/api/cong/cv' + q + '&ma=' + encodeURIComponent(h.ma), { cache: 'no-store', headers: auth }).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).catch(function () { return null; })
           .then(function (buf) { return tdImportApp(u, h.d, buf ? { name: h.cv.name, type: /^(application\/pdf|image\/(jpeg|png|webp))$/.test(h.cv.type || '') ? h.cv.type : 'application/octet-stream', size: buf.byteLength, buf: buf } : null, tdSrvOwn() ? 'cong' : 'cong-thu', h.ma); })
           .then(function (c) { if (!c && tdSrvOwn()) { if (!TD_SKIP[h.ma]) { TD_SKIP[h.ma] = 1; toast('Có hồ sơ của ' + ((h.d && h.d.name) || 'ứng viên') + ' cho vị trí không còn trong phần mềm', 'warn', 'Hồ sơ vẫn giữ trên máy chủ (tự xóa sau 180 ngày). Mở lại phiếu nhu cầu của vị trí này để nhận về.'); } return; } got.push(h.ma); if (c) toast('Có hồ sơ mới từ cổng tuyển dụng: ' + c.name, 'ok', (tdReq(u, c.rq) || {}).pos + ' · đã vào Ngân hàng ứng viên' + (c.cv ? ', kèm CV' : '')); });
       }); });
