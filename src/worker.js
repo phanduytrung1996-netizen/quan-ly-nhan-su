@@ -189,7 +189,7 @@ async function gtSet(db, so, tt, nguoi, ngayDuyet, lyTc, now, chiKhiCho) {
 }
 async function gtAnhResp(db, so, i) {
   const a = await db.prepare('SELECT loai, v FROM gt_anh WHERE so = ? AND i = ?').bind(so, i).first(); if (!a || !a.v) return bad('Không có ảnh', 404);
-  return new Response(b64ToBytes(a.v), { headers: { 'content-type': /^image\/(png|jpeg|webp)$/.test(a.loai || '') ? a.loai : 'application/octet-stream', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+  return new Response(b64ToBytes(a.v), { headers: { 'content-type': /^image\/(png|jpeg|webp)$/.test(a.loai || '') ? a.loai : 'application/octet-stream', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
 }
 async function gtSyncUpd(db, cfg, url, req, body, now, okMa) { // phần mềm duyệt / từ chối / mở lại giải trình (đồng bộ)
   const list = Array.isArray(body.list) ? body.list.slice(0, 500) : [], bao = []; let n = 0;
@@ -386,12 +386,12 @@ async function tdCongApi(db, req, url, p) { // phần mềm: đưa trang lên, l
     return tdJ({ ok: true, base: url.origin + '/tuyen-dung/' + slug, het_han: 0 });
   }
   if (req.method === 'GET' && p === '/api/cong/ho-so') {
-    const c = await tdAuth(db, url.searchParams.get('tok'), url.searchParams.get('key')); if (!c) return tdJ({ ok: false, msg: 'Chưa có cổng hoặc sai khóa' }, c === null ? 404 : 403);
+    const key = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim(), c = await tdAuth(db, url.searchParams.get('tok'), key); if (!c) return tdJ({ ok: false, msg: 'Chưa có cổng hoặc sai khóa' }, c === null ? 404 : 403);
     const rs = await db.prepare('SELECT ma, job, du_lieu, cv_ten, cv_loai, cv_size, tao FROM td_ho_so WHERE tok = ? ORDER BY tao LIMIT 30').bind(c.tok).all();
     return tdJ({ ok: true, ds: (rs.results || []).map(r => ({ ma: r.ma, job: r.job, d: JSON.parse(r.du_lieu || '{}'), cv: { name: r.cv_ten, type: r.cv_loai, size: r.cv_size }, tao: r.tao })), het_han: 0 });
   }
   if (req.method === 'GET' && p === '/api/cong/cv') {
-    const c = await tdAuth(db, url.searchParams.get('tok'), url.searchParams.get('key')); if (!c) return tdJ({ ok: false }, 403);
+    const key = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim(), c = await tdAuth(db, url.searchParams.get('tok'), key); if (!c) return tdJ({ ok: false }, 403);
     const h = await db.prepare('SELECT cv_loai FROM td_ho_so WHERE ma = ? AND tok = ?').bind(url.searchParams.get('ma'), c.tok).first(); if (!h) return tdJ({ ok: false, msg: 'Không còn CV' }, 404);
     const ps = await db.prepare('SELECT data FROM td_cv_part WHERE ma = ? ORDER BY i').bind(url.searchParams.get('ma')).all();
     const bufs = (ps.results || []).map(r => new Uint8Array(r.data)), out = new Uint8Array(bufs.reduce((s, x) => s + x.length, 0)); let o = 0; bufs.forEach(x => { out.set(x, o); o += x.length; });
@@ -423,7 +423,7 @@ async function vbFileResp(db, id, tai) {
   const f = await db.prepare('SELECT id, ten, loai, size, n FROM vb_file WHERE id = ?').bind(id).first(); if (!f) return null;
   const ps = (await db.prepare('SELECT i, v FROM vb_part WHERE id = ? ORDER BY i').bind(id).all()).results; if (ps.length !== f.n) return null;
   const bytes = b64ToBytes(ps.map(x => x.v).join('')), safe = /^(application\/pdf|image\/(png|jpeg|webp|gif)|text\/plain)$/.test(f.loai); // chỉ mở trực tiếp loại an toàn, còn lại tải về
-  return new Response(bytes, { headers: { 'content-type': safe ? f.loai : 'application/octet-stream', 'content-disposition': (tai || !safe ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(f.ten), 'cache-control': 'private, max-age=300', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox" } });
+  return new Response(bytes, { headers: { 'content-type': safe ? f.loai : 'application/octet-stream', 'content-disposition': (tai || !safe ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(f.ten), 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox" } });
 }
 /* ===== 16/11/2026 13:21 (góp ý người dùng + anh chốt 13:29): GỬI BÁO CÁO ĐỊNH KỲ =====
    Phần mềm quản trị (Cài đặt hệ thống → Gửi báo cáo định kỳ) đẩy lên: danh sách báo cáo của từng công ty (chỉ tiêu, kỳ số liệu, tần suất, giờ gửi, người nhận đã quy ra mã NV + phạm vi phòng ban)
@@ -911,16 +911,12 @@ async function qtUser(db, req) {
   if (!nv || !nv.active || !nv.mk || !q) return null;
   return { ma: nv.ma, ten: nv.ten, t: q.t || '', r: q.r || '', sys: q.sys ? 1 : 0, doi_mk: nv.mk_doi ? 1 : 0 };
 }
-/* ===== 20/11/2026 bản 1.0.3 – CHẶN QUYỀN Ở MÁY CHỦ (rà soát bảo mật sau góp ý người dùng; anh duyệt hướng A + B) =====
-   Trước: máy chủ chỉ phân biệt "có quyền vào trang quản trị" và "Quản trị hệ thống"; quyền chi tiết chỉ chặn ở giao diện.
-   Nay máy chủ tự đọc phân quyền (settings.pq) của người đăng nhập:
-   - Công ty được giao: chỉ đọc, ghi dữ liệu các công ty đó; dữ liệu công ty khác không gửi xuống.
-   - Giới hạn phòng ban: máy chủ chỉ gửi phần dữ liệu của phòng ban được xem, không nhận thay đổi.
-   - Vai trò không có quyền sửa tính năng nào: chỉ đọc. Không xác định được vai trò: không cho đọc.
-   - Xóa dữ liệu một công ty, bớt công ty khỏi danh sách: chỉ Quản trị hệ thống.
-   - Đồng bộ app nhân viên (/api/sync/* bằng phiên đăng nhập): cần quyền sửa tính năng tương ứng.
-   - Nhật ký thao tác: bảng qt_log, Quản trị hệ thống xem qua /api/qt/nhat-ky.
-   CÒN LẠI (đã báo anh): quyền xem từng tính năng trong CÙNG một công ty (ví dụ lương) vẫn chặn ở giao diện, vì dữ liệu một công ty lưu chung một khối. */
+/* ===== Phân quyền trang quản trị =====
+   Các quyền module/phòng ban trong giao diện chưa được áp dụng đầy đủ ở máy chủ.
+   Vì mỗi công ty hiện được lưu thành một khối chung, chỉ Quản trị hệ thống được
+   đọc hoặc ghi khối `unit:`. Không mở quyền cho tài khoản quản trị giới hạn cho
+   tới khi máy chủ có bộ lọc module đáng tin cậy; ẩn menu không phải kiểm soát bảo mật.
+   Phiên quản trị qua /api/sync/* cũng chỉ cho Quản trị hệ thống; mã kết nối riêng vẫn là quyền truy cập đầy đủ. */
 const QT_NONE = { none: 1, sys: 0, w: 0, dv: [], pb: [], q: {}, can: () => false, unitOk: () => false };
 async function qtScope(db, U) {
   const FULL = { sys: 1, w: 1, dv: 'all', pb: [], q: {}, can: () => true, unitOk: () => true };
@@ -975,13 +971,6 @@ function qtDeptClone(u, pbs) {
   Object.keys(c).forEach(k => { if (['base', 'data', 'ovr', 'report', 'handle', 'lgset'].indexOf(k) < 0) prune(c[k], 5); });
   return c;
 }
-// /api/sync/* gọi bằng phiên đăng nhập trang quản trị: thao tác ghi cần quyền SỬA một trong các tính năng sau (ccwifi = Chấm công Wi‑Fi, nơi chạy tự động đồng bộ)
-const QT_SYNC_MODS = {
-  'nhan-vien': ['ccwifi', 'appnv', 'nv'], pin: ['ccwifi', 'appnv', 'nv'], 'doi-ma': ['ccwifi', 'appnv', 'nv'], 'mo-khoa': ['ccwifi', 'appnv', 'nv'],
-  cong: ['ccwifi', 'cc'], 'don-cap-nhat': ['ccwifi', 'np', 'cc'], 'xm-cap-nhat': ['ccwifi', 'cc', 'np'], 'gt-cap-nhat': ['ccwifi', 'cc', 'np'], 'dk-cap-nhat': ['ccwifi', 'cc', 'np', 'tlsx'], lich: ['ccwifi', 'cc', 'tlsx'],
-  phieu: ['ccwifi', 'phieuluong', 'bl', 'chiluong'], 'phieu-tra-loi': ['ccwifi', 'phieuluong', 'bl', 'chiluong'],
-  'ho-so': ['ccwifi', 'nv', 'hoso', 'hd', 'appnv'], 'kho-file': ['ccwifi', 'nv', 'hoso', 'hd'], 'kho-xoa': ['ccwifi', 'nv', 'hoso', 'hd']
-};
 // phần phân quyền dùng để so: chỉ quản trị viên được đổi (bỏ các trường thay đổi khi dùng bình thường, như lần đăng nhập gần nhất)
 function pqCore(pq) { if (!pq) return null; return { on: !!pq.on, roles: pq.roles || [], users: (pq.users || []).map(u => ({ id: u.id, nv: u.nv || '', user: u.user, role: u.role, dv: u.dv, pb: u.pb, off: !!u.off, qx: u.qx || null, ax: u.ax || null })) }; }
 /* Bản thử: ai trong dữ liệu mẫu có quyền quản trị (để thử mục Quản trị trên app). Mở Phần mềm quản lý nhân sự toàn diện bản thử với vai trò tương ứng (xem thử theo vai trò). */
@@ -996,7 +985,12 @@ async function api(req, env, url) {
   if (p === '/api/ung-tuyen' || p === '/api/cong' || p.startsWith('/api/cong/')) { // đọc thân yêu cầu riêng (multipart / JSON) nên đặt trước phần đọc body chung
     if (isDemo(env, url)) return json({ ok: false, msg: 'Bản thử dùng cổng thử recruit.quantritute.com.' }, 404);
   if (p === '/api/ung-tuyen' && req.method === 'POST') return tdNop(db, req);
-  if (p === '/api/cong' || p.startsWith('/api/cong/')) { const U = await qtUser(db, req); if (!U) return json({ ok: false, msg: 'Phiên đăng nhập đã hết – đăng nhập lại Phần mềm quản lý nhân sự toàn diện.', loi: 'Phiên đăng nhập đã hết.' }, 401); return tdCongApi(db, req, url, p); }
+   if (p === '/api/cong' || p.startsWith('/api/cong/')) {
+     const U = await qtUser(db, req);
+     if (!U) return json({ ok: false, msg: 'Phiên đăng nhập đã hết – đăng nhập lại Phần mềm quản lý nhân sự toàn diện.', loi: 'Phiên đăng nhập đã hết.' }, 401);
+     if (!U.sys) return json({ ok: false, msg: 'Quyền đọc hồ sơ ứng viên hiện chỉ dành cho Quản trị hệ thống.', loi: 'Thiếu quyền.' }, 403);
+     return tdCongApi(db, req, url, p);
+   }
   }
   const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
   let cfg = await getCfg(db);
@@ -1091,10 +1085,7 @@ async function api(req, env, url) {
     const r = p.slice(10);
     if (viaQt) { // 20/11/2026 1.0.3: kiểm quyền theo vai trò khi phần mềm trên máy chủ gọi đồng bộ bằng phiên đăng nhập
       const QU = await qtUser(db, req), QS = await qtScope(db, QU), ghi = req.method === 'POST';
-      if (!QS.sys) {
-        const ok = !QS.none && !QS.pb.length && (!ghi || (QT_SYNC_MODS[r] ? QS.can(QT_SYNC_MODS[r]) : QS.w));
-        if (!ok) { await qtLog(db, QU, 'từ chối đồng bộ', r, QS.none ? 'chưa có vai trò' : QS.pb.length ? 'giới hạn phòng ban' : 'thiếu quyền sửa'); return jc({ ok: false, loi: QS.none ? 'Tài khoản chưa được gán vai trò.' : 'Tài khoản không có quyền ' + (ghi ? 'cập nhật' : 'xem') + ' dữ liệu này trên máy chủ.' }, 403); }
-      }
+      if (!QU || !QS.sys) { await qtLog(db, QU, 'từ chối đồng bộ', r, 'chế độ an toàn: chỉ Quản trị hệ thống'); return jc({ ok: false, loi: 'Đồng bộ qua trang quản trị hiện chỉ dành cho Quản trị hệ thống. Quyền đọc theo module chưa được bảo vệ đầy đủ ở máy chủ.' }, 403); }
       if (ghi && /^(pin|doi-ma|mo-khoa|kho-xoa|phieu)$/.test(r)) await qtLog(db, QU, 'đồng bộ ' + r, r === 'pin' || r === 'mo-khoa' ? String(body.ma || '') : r === 'doi-ma' ? String(body.cu || '') + ' → ' + String(body.moi || '') : String(body.ym || ''), 'ok');
     }
     if (r === 'ping') {
@@ -1277,6 +1268,7 @@ async function api(req, env, url) {
     if (r === 'toi') return U ? json({ ok: true, me: U, ten_cty: cfg.ten_cty, ver: VER, now }) : bad('Chưa đăng nhập.', 401);
     if (r === 'dang-xuat' && req.method === 'POST') { const tok = cookies(req)[COOKIE.qt]; if (tok) await db.prepare('DELETE FROM phien WHERE tok = ?').bind(await sha256(tok)).run(); return json({ ok: true }, 200, { 'set-cookie': setCookie(COOKIE.qt, '', 0) }); }
     if (!U) return bad('Phiên đăng nhập trang quản trị đã hết. Đăng nhập lại.', 401);
+    if (!U.sys && r !== 'doi-mk') { await qtLog(db, U, 'từ chối truy cập', r, 'chế độ an toàn: chỉ Quản trị hệ thống được truy cập API quản trị'); return bad('Các quyền quản trị theo module đang tạm khóa. Chỉ Quản trị hệ thống được dùng trang quản trị cho tới khi quyền được kiểm tra đầy đủ ở máy chủ.', 403); }
     const QS = /^(du-lieu|kv|kv-xoa|nhat-ky)$/.test(r) ? await qtScope(db, U) : null; // 20/11/2026 1.0.3
     if (QS && QS.none) return bad('Tài khoản chưa được gán vai trò trong Phân quyền tài khoản – nhờ Quản trị hệ thống gán vai trò.', 403);
     if (r === 'doi-mk' && req.method === 'POST') {
@@ -1342,7 +1334,9 @@ async function api(req, env, url) {
     if (r === 'du-lieu') return json({ ok: true, now, list: (await db.prepare('SELECT k, ver, at, nguoi, z, meta, size FROM qt_kv ORDER BY k').all()).results.filter(x => !(x.k.indexOf('unit:') === 0 && !QS.unitOk(x.k.slice(5)))).map(x => ({ ...x, ver: QS.pb.length && x.k.indexOf('unit:') === 0 ? x.ver + '~' + QS.pb.slice().sort().join('|') : x.ver, meta: x.meta ? JSON.parse(x.meta) : null })) }); // giới hạn phòng ban: số phiên bản kèm phòng ban – đổi phòng ban thì phần mềm tự tải lại
     if (r === 'nhat-ky') { if (!QS.sys) return bad('Chỉ Quản trị hệ thống xem được nhật ký thao tác.', 403); return json({ ok: true, list: (await db.prepare('SELECT at, ma, ten, hd, k, kq FROM qt_log ORDER BY id DESC LIMIT 1000').all()).results }); }
     if (r === 'kv' && req.method === 'GET') {
-      const k = String(url.searchParams.get('k') || ''); const row = await db.prepare('SELECT k, ver, at, nguoi, n, z FROM qt_kv WHERE k = ?').bind(k).first(); if (!row) return bad('Chưa có dữ liệu này trên máy chủ.', 404);
+      const k = String(url.searchParams.get('k') || '');
+      if (k.indexOf('unit:') === 0 && !QS.sys) { await qtLog(db, U, 'từ chối đọc', k, 'khối dữ liệu công ty chỉ dành cho Quản trị hệ thống'); return bad('Khối dữ liệu công ty hiện chỉ dành cho Quản trị hệ thống. Quyền theo module chưa được bảo vệ đầy đủ ở máy chủ.', 403); }
+      const row = await db.prepare('SELECT k, ver, at, nguoi, n, z FROM qt_kv WHERE k = ?').bind(k).first(); if (!row) return bad('Chưa có dữ liệu này trên máy chủ.', 404);
       if (k.indexOf('unit:') === 0 && !QS.unitOk(k.slice(5))) { await qtLog(db, U, 'từ chối đọc', k, 'công ty không được giao'); return bad('Tài khoản không được giao công ty này.', 403); }
       if (k.indexOf('unit:') === 0 && QS.pb.length) { // giới hạn phòng ban: máy chủ chỉ gửi phần của phòng ban được xem
         let raw = await qtKvText(db, k); try { raw = row.z ? await gunzipB64(raw) : raw; return json({ ok: true, k, ver: row.ver + '~' + QS.pb.slice().sort().join('|'), at: row.at, nguoi: row.nguoi, z: 0, v: JSON.stringify(qtDeptClone(JSON.parse(raw), QS.pb)) }); } catch (e) { return bad('Không đọc được dữ liệu công ty trên máy chủ.', 500); }
@@ -1352,6 +1346,7 @@ async function api(req, env, url) {
     }
     if (r === 'kv' && req.method === 'POST') {
       const k = String(body.k || ''); if (!/^(settings|units|done|ndhist|(kho|unit):[A-Za-z0-9._-]{1,80})$/.test(k)) return bad('Khóa dữ liệu không hợp lệ.');
+      if (k.indexOf('unit:') === 0 && !QS.sys) { await qtLog(db, U, 'từ chối ghi', k, 'khối dữ liệu công ty chỉ dành cho Quản trị hệ thống'); return bad('Khối dữ liệu công ty hiện chỉ dành cho Quản trị hệ thống. Quyền theo module chưa được bảo vệ đầy đủ ở máy chủ.', 403); }
       if (!QS.w) { await qtLog(db, U, 'từ chối ghi', k, QS.pb.length ? 'giới hạn phòng ban (chỉ xem)' : 'vai trò chỉ xem'); return bad('Tài khoản chỉ có quyền xem – máy chủ không nhận thay đổi.', 403); }
       if (k.indexOf('unit:') === 0 && !QS.unitOk(k.slice(5))) { await qtLog(db, U, 'từ chối ghi', k, 'công ty không được giao'); return bad('Tài khoản không được giao công ty này.', 403); }
       let v = String(body.v == null ? '' : body.v), z = body.z ? 1 : 0;
@@ -1539,7 +1534,7 @@ async function api(req, env, url) {
   if (p === '/api/tb-anh') {
     const s = await session(db, req, 'nv'); if (!s) return bad('Phiên đăng nhập đã hết.', 401);
     const t = await db.prepare('SELECT anh FROM tb WHERE id = ?').bind(String(url.searchParams.get('id') || '')).first(); if (!t || !t.anh) return bad('Không có ảnh', 404);
-    const m = /^data:(image\/[\w+.-]+);base64,(.*)$/.exec(t.anh); if (!m) return bad('Không có ảnh', 404); return new Response(b64ToBytes(m[2]), { headers: { 'content-type': /^image\/(png|jpeg|webp|gif)$/.test(m[1]) ? m[1] : 'application/octet-stream', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+    const m = /^data:(image\/[\w+.-]+);base64,(.*)$/.exec(t.anh); if (!m) return bad('Không có ảnh', 404); return new Response(b64ToBytes(m[2]), { headers: { 'content-type': /^image\/(png|jpeg|webp|gif)$/.test(m[1]) ? m[1] : 'application/octet-stream', 'content-security-policy': "default-src 'none'; sandbox", 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
   }
   if (p === '/api/bc') { // 16/11: nội dung báo cáo định kỳ – chỉ người nhận
     const s = await session(db, req, 'nv'); if (!s) return bad('Phiên đăng nhập đã hết. Đăng nhập lại.', 401);
@@ -1847,7 +1842,7 @@ async function api(req, env, url) {
   if (p === '/api/anh') {
     const s = await session(db, req, 'nv'); if (!s) return new Response('Phiên đăng nhập đã hết', { status: 401 });
     const r = await db.prepare('SELECT data FROM anh WHERE ma = ?').bind(String(url.searchParams.get('ma') || '').toUpperCase()).first(); if (!r) return new Response('', { status: 404 });
-    return new Response(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+    return new Response(Uint8Array.from(atob(r.data), c => c.charCodeAt(0)), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
   }
   if (p === '/api/anh-dai-dien' && req.method === 'POST') {
     const s = await session(db, req, 'nv'); if (!s) return bad('Phiên đăng nhập đã hết. Đăng nhập lại.', 401);

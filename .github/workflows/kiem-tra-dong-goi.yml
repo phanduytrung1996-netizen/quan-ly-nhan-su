@@ -1,0 +1,30 @@
+name: Kiểm tra đóng gói Worker
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "wrangler.jsonc"
+      - "package.json"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Đóng gói thử, không triển khai
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+      - name: Cài Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cài phụ thuộc
+        run: npm install
+      - name: Đóng gói thử Worker
+        run: npx wrangler deploy --dry-run --outdir /tmp/wrangler-dry-run
